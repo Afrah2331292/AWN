@@ -1,0 +1,164 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function hasRole(role) {
+      return request.auth != null
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == role;
+    }
+
+    match /users/{userId} {
+      function isOwner() {
+        return request.auth != null && request.auth.uid == userId;
+      }
+
+      function validCvLink() {
+        let url = request.resource.data.get('cvUrl', '');
+        return url is string && url.size() <= 2048
+          && (url == '' || url.matches('https://[^ /]+.*'));
+      }
+
+      function validText(key, max) {
+        let v = request.resource.data.get(key, '');
+        return v is string && v.size() <= max;
+      }
+
+      function validMentorDetails() {
+        let years = request.resource.data.get('yearsExperience', 0);
+        let certs = request.resource.data.get('certificates', []);
+        return validText('headline', 100)
+          && validText('bio', 1500)
+          && validText('education', 200)
+          && validText('experience', 300)
+          && validText('availability', 200)
+          && years is int && years >= 0 && years <= 60
+          && certs is list && certs.size() <= 15;
+      }
+
+      allow get: if isOwner();
+
+      allow list: if (hasRole('student') && resource.data.role == 'mentor')
+        || (hasRole('mentor') && resource.data.role == 'student');
+
+      allow create: if isOwner()
+        && request.resource.data.role in ['student', 'mentor']
+        && request.resource.data.profileComplete == false
+        && request.resource.data.name is string
+        && request.resource.data.keys().hasOnly([
+          'name', 'role', 'profileComplete', 'capacity', 'remaining'
+        ]);
+
+      allow update: if isOwner()
+        && resource.data.role == 'student'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'fields', 'goal', 'needs', 'skills', 'profileComplete'
+        ]);
+
+      allow update: if isOwner()
+        && resource.data.role == 'mentor'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'expertise', 'support', 'experience', 'capacity',
+          'remaining', 'profileComplete', 'cvUrl',
+          'headline', 'bio', 'education', 'yearsExperience',
+          'certificates', 'availability'
+        ])
+        && validCvLink()
+        && validMentorDetails()
+        && request.resource.data.capacity is int
+        && request.resource.data.capacity >= 1
+        && request.resource.data.capacity <= 20
+        && request.resource.data.remaining is int
+        && request.resource.data.remaining >= 0
+        && request.resource.data.remaining <= request.resource.data.capacity;
+    }
+
+    match /requests/{requestId} {
+      function canReceiveRequest(mentorId, mentorName) {
+        let mentor = get(/databases/$(database)/documents/users/$(mentorId)).data;
+        return mentor.role == 'mentor'
+          && mentor.name == mentorName
+          && mentor.remaining > 0;
+      }
+
+      function reservedOneSpot() {
+        let mentorPath = /databases/$(database)/documents/users/$(request.auth.uid);
+        let before = get(mentorPath).data;
+        let after = getAfter(mentorPath).data;
+        return before.remaining > 0
+          && after.remaining == before.remaining - 1;
+      }
+
+      function releasedOneSpot() {
+        let mentorPath = /databases/$(database)/documents/users/$(request.auth.uid);
+        let before = get(mentorPath).data;
+        let after = getAfter(mentorPath).data;
+        return after.remaining >= before.remaining
+          && after.remaining <= before.remaining + 1
+          && after.remaining <= after.capacity;
+      }
+
+      function validMessage() {
+        let message = request.resource.data.get('message', '');
+        return message is string && message.size() >= 20 && message.size() <= 500;
+      }
+
+      allow read: if (hasRole('student') && resource.data.studentId == request.auth.uid)
+        || (hasRole('mentor') && resource.data.mentorId == request.auth.uid);
+
+      allow create: if hasRole('student')
+        && request.resource.data.keys().hasOnly([
+          'studentId', 'studentName', 'mentorId', 'mentorName',
+          'reason', 'status', 'goal', 'actions', 'createdAt', 'message'
+        ])
+        && validMessage()
+        && request.resource.data.studentId == request.auth.uid
+        && request.resource.data.studentName
+          == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name
+        && request.resource.data.mentorId is string
+        && request.resource.data.reason is string
+        && request.resource.data.status == 'pending'
+        && request.resource.data.goal == ''
+        && request.resource.data.actions == []
+        && request.resource.data.createdAt == request.time
+        && canReceiveRequest(
+          request.resource.data.mentorId,
+          request.resource.data.mentorName
+        );
+
+      allow update: if hasRole('mentor')
+        && resource.data.mentorId == request.auth.uid
+        && resource.data.status == 'pending'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && (
+          request.resource.data.status == 'declined'
+          || (request.resource.data.status == 'accepted' && reservedOneSpot())
+        );
+
+      // Mentor finishes an accepted mentorship and gets the spot back
+      allow update: if hasRole('mentor')
+        && resource.data.mentorId == request.auth.uid
+        && resource.data.status == 'accepted'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'completedAt'])
+        && request.resource.data.status == 'completed'
+        && request.resource.data.completedAt == request.time
+        && releasedOneSpot();
+
+      // Student cancels while the request is still waiting for the mentor
+      allow update: if hasRole('student')
+        && resource.data.studentId == request.auth.uid
+        && resource.data.status == 'pending'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && request.resource.data.status == 'cancelled';
+
+      allow update: if hasRole('student')
+        && resource.data.studentId == request.auth.uid
+        && resource.data.status == 'accepted'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'goal', 'actions'
+        ])
+        && request.resource.data.goal is string
+        && request.resource.data.actions is list
+        && request.resource.data.actions.size() <= 10;
+    }
+  }
+}
