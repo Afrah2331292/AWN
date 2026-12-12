@@ -25,18 +25,18 @@ export default function Auth() {
     catch (err) { setError(new Error(MSG[err.code] || err.message)); } finally { setBusy(false); }
   };
   return (
-    <div className="auth"><form className="card auth-card" onSubmit={submit} noValidate>
-      <h1 className="auth-logo"><Logo size="lg" /></h1>
-      <p className="muted">Find the right mentor, or the right student to guide.</p>
-      {!configured && <p className="alert">Firebase isn't configured. Copy .env.example to .env and fill in your project values, then restart the dev server.</p>}
-      {mode === 'register' && <label>Full name<input value={f.name} onChange={set('name')} autoComplete="name" /></label>}
-      <label>Email<input type="email" value={f.email} onChange={set('email')} autoComplete="email" /></label>
-      <label>Password<input type="password" value={f.pw} onChange={set('pw')} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} /></label>
-      {mode === 'register' && <label>I am a<select value={f.role} onChange={set('role')}><option value="student">Student</option><option value="mentor">Mentor</option></select></label>}
-      <ErrorBox error={error} />
-      <button className="btn" disabled={busy || !configured}>{busy ? 'Please wait…' : mode === 'login' ? 'Log in' : 'Create account'}</button>
-      <button type="button" className="link" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError(null); }}>
-        {mode === 'login' ? 'New here? Create an account' : 'Have an account? Log in'}</button>
-    </form></div>
+      <div className="auth"><form className="card auth-card" onSubmit={submit} noValidate>
+        <h1 className="auth-logo"><Logo size="lg" /></h1>
+        <p className="muted">Find the right mentor, or the right student to guide.</p>
+        {!configured && <p className="alert">Firebase isn't configured. Copy .env.example to .env and fill in your project values, then restart the dev server.</p>}
+        {mode === 'register' && <label>Full name<input value={f.name} onChange={set('name')} autoComplete="name" /></label>}
+        <label>Email<input type="email" value={f.email} onChange={set('email')} autoComplete="email" /></label>
+        <label>Password<input type="password" value={f.pw} onChange={set('pw')} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} /></label>
+        {mode === 'register' && <label>I am a<select value={f.role} onChange={set('role')}><option value="student">Student</option><option value="mentor">Mentor</option></select></label>}
+        <ErrorBox error={error} />
+        <button className="btn" disabled={busy || !configured}>{busy ? 'Please wait…' : mode === 'login' ? 'Log in' : 'Create account'}</button>
+        <button type="button" className="link" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError(null); }}>
+          {mode === 'login' ? 'New here? Create an account' : 'Have an account? Log in'}</button>
+      </form></div>
   );
 }

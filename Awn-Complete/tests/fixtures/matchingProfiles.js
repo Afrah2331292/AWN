@@ -1,5 +1,5 @@
-const S = (i, name, fields, goal, needs, skills) => ({ id: `seed-student-${i}`, role: 'student', name, fields, goal, needs, skills, seeded: true, profileComplete: true });
-const M = (i, name, expertise, experience, capacity, support) => ({ id: `seed-mentor-${i}`, role: 'mentor', name, expertise, experience, capacity, remaining: capacity, support, seeded: true, profileComplete: true });
+const S = (i, name, fields, goal, needs, skills) => ({ id: `seed-student-${i}`, role: 'student', name, fields, goal, needs, skills, profileComplete: true });
+const M = (i, name, expertise, experience, support, isAvailable = true) => ({ id: `seed-mentor-${i}`, role: 'mentor', name, expertise, experience, support, isAvailable, profileComplete: true });
 export const SEED_USERS = [
   S(1, 'Lama A.', ['computer science', 'ai'], 'Get into an international AI research internship', ['research'], ['python', 'statistics']),
   S(2, 'Faisal M.', ['entrepreneurship'], 'Launch a student startup', ['pitch', 'feedback'], ['marketing']),
@@ -12,9 +12,8 @@ export const SEED_USERS = [
   S(9, 'Hana F.', ['data science'], 'Build a portfolio', ['document', 'feedback'], ['sql', 'python']),
   S(10, 'Yara N.', ['architecture'], 'Get career direction', ['career'], ['sketching'])];
 export const SEED_MENTORS = [
-  M(1, 'Yousef T.', ['competitive programming', 'internship', 'computer science'], 'Senior student, ICPC finalist', 2, ['interview prep', 'interview', 'course guidance']),
-  M(2, 'Dr. Noura S.', ['ai', 'machine learning', 'research'], 'Faculty researcher in AI', 2, ['research guidance', 'academic writing', 'writing', 'validation']),
-  M(3, 'Omar K.', ['entrepreneurship', 'startups', 'pitch'], 'Graduate and ex-founder', 3, ['pitching', 'fundraising', 'feedback']),
-  M(4, 'Dr. Huda M.', ['biology', 'research'], 'Lab director', 1, ['research', 'writing']),
-  M(5, 'Ali Z.', ['data science', 'finance', 'web'], 'Industry data lead', 2, ['document', 'career', 'feedback'])];
-export const ALL_SEED = [...SEED_USERS, ...SEED_MENTORS];
+  M(1, 'Yousef T.', ['competitive programming', 'internship', 'computer science'], 'Senior student, ICPC finalist', ['interview prep', 'interview', 'course guidance']),
+  M(2, 'Dr. Noura S.', ['ai', 'machine learning', 'research'], 'Faculty researcher in AI', ['research guidance', 'academic writing', 'writing', 'validation']),
+  M(3, 'Omar K.', ['entrepreneurship', 'startups', 'pitch'], 'Graduate and ex-founder', ['pitching', 'fundraising', 'feedback']),
+  M(4, 'Dr. Huda M.', ['biology', 'research'], 'Lab director', ['research', 'writing'], false),
+  M(5, 'Ali Z.', ['data science', 'finance', 'web'], 'Industry data lead', ['document', 'career', 'feedback'])];

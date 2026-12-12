@@ -1,11 +1,10 @@
 import { Link } from 'react-router-dom';
 import { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { listUsers, listRequests, saveProfile, saveTracking, cancelRequest, isOpen, MAX_ACTIONS } from '../services/db';
+import { listUsers, listRequests, saveProfile, saveTracking, MAX_ACTIONS } from '../services/db';
 import { recommendMentors, suggestFormat } from '../matching';
-import { Loading, ErrorBox, useAsync, toTags, RequestMessage } from '../components/Shared';
-import ConfirmDialog from '../components/ConfirmDialog';
-import { StatCard, Progress } from '../components/Dash';
+import { Loading, ErrorBox, useAsync, toTags } from '../components/Shared';
+import { Progress, Steps, Fold } from '../components/Dash';
 
 function ProfileForm({ profile, onSaved }) {
   const { user, refresh } = useAuth();
@@ -74,49 +73,34 @@ function Tracking({ req, reload, needs }) {
 export default function Student() {
   const { profile, user } = useAuth();
   const [editing, setEditing] = useState(false);
-  const [cancelling, setCancelling] = useState(null); const [cancelBusy, setCancelBusy] = useState(false); const [cancelError, setCancelError] = useState(null);
   const data = useAsync(async () => ({ mentors: await listUsers('mentor'), reqs: await listRequests('studentId', user.uid) }), [user.uid]);
   if (!profile.profileComplete || editing) return <ProfileForm profile={profile} onSaved={() => setEditing(false)} />;
   if (data.loading && !data.data) return <Loading />;
   if (data.error) return <ErrorBox error={data.error} />;
   const { mentors, reqs } = data.data;
   const sorted = [...reqs].sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
-  const open = sorted.find(isOpen); const accepted = sorted.find((r) => r.status === 'accepted');
-  const recs = recommendMentors({ ...profile, id: user.uid }, mentors);
-  const doCancel = async () => {
-    setCancelBusy(true); setCancelError(null);
-    try { await cancelRequest(cancelling.id); data.reload(); } catch (e) { setCancelError(e); data.reload(); }
-    finally { setCancelBusy(false); setCancelling(null); }
-  };
-  const total = (accepted?.actions || []).length; const done = (accepted?.actions || []).filter((a) => a.done).length;
+  const open = sorted.find((r) => r.status !== 'declined'); const accepted = sorted.find((r) => r.status === 'accepted');
+  const best = recommendMentors({ ...profile, id: user.uid }, mentors)[0];
+  const stage = accepted ? 2 : open ? 1 : 0;
   return (<div className="stack">
-    <div className="between"><h1>Hello, {profile.name}</h1><div className="between"><button className="ghost" onClick={() => setEditing(true)}>Edit profile</button><Link className="btn" to="/student/mentors">Browse mentors</Link></div></div>
-    <div className="grid stats">
-      <StatCard icon="📨" value={open ? open.status : 'None'} label="Request status" hint={open ? open.mentorName : 'Browse the mentor directory'} />
-      <StatCard icon="⭐" value={recs[0]?.s.total ?? '—'} label="Top match score" hint={recs[0]?.person.name} />
-      <StatCard icon="🤝" value={recs.length} label="Mentors recommended" hint="Up to 3 in the directory" />
-      <StatCard icon="✅" value={accepted ? `${done}/${total}` : '—'} label="Action items done" hint={accepted ? (total ? undefined : 'Add your first action item') : 'Unlocks after a match'}>
-        {accepted && <Progress value={done} max={total} label="Action items completed" />}
-      </StatCard>
-    </div>
-    <section className="card"><h2>Your requests</h2>
-      <ErrorBox error={cancelError} />
-      {!sorted.length && <p className="muted">No request yet. <Link to="/student/mentors">Browse mentors</Link>, read their profiles, and send a request with a short message.</p>}
-      {sorted.map((r) => (
-        <div className="req-row" key={r.id}>
-          <div className="req-main">
-            <p><Link to={`/student/mentors/${r.mentorId}`}><strong>{r.mentorName}</strong></Link> <span className={`pill ${r.status}`}>{r.status}</span></p>
-            <RequestMessage message={r.message} label="Your message" />
-            {r.status === 'pending' && <p className="notice">Waiting for {r.mentorName} to reply. You can cancel this request any time until the mentor accepts it.</p>}
-            {r.status === 'completed' && <p className="small muted">{r.mentorName} marked this mentorship as completed. You can send a new request.</p>}
-          </div>
-          {r.status === 'pending' && <button className="ghost danger" onClick={() => setCancelling(r)}>Cancel request</button>}
-        </div>))}
+    <div className="between"><h1>Hello, {profile.name}</h1><button className="ghost" onClick={() => setEditing(true)}>Edit profile</button></div>
+
+    <section className="card hero">
+      <Steps steps={['Choose a mentor', 'Mentor replies', 'Reach your goal']} current={stage} />
+      {stage === 0 && <>
+        <h2>Next step: choose your mentor</h2>
+        <p className="muted">{best ? <>Best match for you: <strong>{best.person.name}</strong>.</> : 'No match yet. Browse all mentors to find one.'}</p>
+        <div><Link className="btn" to="/student/mentors">Browse mentors</Link></div></>}
+      {stage === 1 && <>
+        <h2>Waiting for {open.mentorName}</h2>
+        <p className="muted">You will see the answer here as soon as the mentor replies.</p></>}
+      {stage === 2 && <h2>You are matched with {accepted.mentorName}</h2>}
     </section>
+
     {accepted && <Tracking req={accepted} reload={data.reload} needs={profile.needs} />}
-    <ConfirmDialog open={Boolean(cancelling)} busy={cancelBusy} danger title={`Cancel your request to ${cancelling?.mentorName}?`}
-      confirmText="Yes, cancel request" cancelText="Keep request" onConfirm={doCancel} onCancel={() => setCancelling(null)}>
-      <p>{cancelling?.mentorName} will no longer be able to accept it. You can send a new request to any mentor afterwards.</p>
-    </ConfirmDialog>
+
+    {!!sorted.length && <Fold title="Request history" badge={sorted.length}>
+      {sorted.map((r) => <p key={r.id} className="between">{r.mentorName} <span className={`pill ${r.status}`}>{r.status}</span></p>)}
+    </Fold>}
   </div>);
 }

@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { ErrorBox } from './Shared';
 import ConfirmDialog from './ConfirmDialog';
-import { MAX_REQUEST_MESSAGE, MIN_REQUEST_MESSAGE, sendRequest } from '../services/db';
+import { useAuth } from '../context/AuthContext';
+import { MAX_REQUEST_MESSAGE, MIN_REQUEST_MESSAGE } from '../services/requestPolicy';
 
 // Request form: the student MUST explain why they want this mentor, then confirm before sending.
 export default function RequestForm({ student, mentor, reason, onSent, onCancel }) {
+  const { data: { sendRequest } } = useAuth();
   const [message, setMessage] = useState('');
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);

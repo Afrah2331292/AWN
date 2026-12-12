@@ -16,3 +16,22 @@ export const Progress = ({ value = 0, max = 0, label }) => {
         </div>
     );
 };
+
+// Visual progress: which stage the person is in (done / now / upcoming)
+export const Steps = ({ steps, current }) => (
+    <ol className="steps" aria-label="Your progress">
+        {steps.map((s, i) => (
+            <li key={s} className={i < current ? 'done' : i === current ? 'now' : ''} aria-current={i === current ? 'step' : undefined}>
+                <span className="dot" aria-hidden="true">{i < current ? '✓' : i + 1}</span>{s}
+            </li>
+        ))}
+    </ol>
+);
+
+// Secondary content: collapsed by default, with a count badge so nothing is lost
+export const Fold = ({ title, badge, open = false, attn = false, children }) => (
+    <details className={`card fold ${attn ? 'attn' : ''}`} open={open}>
+        <summary><h2>{title}</h2>{badge != null && <span className="badge">{badge}</span>}</summary>
+        <div className="fold-body">{children}</div>
+    </details>
+);

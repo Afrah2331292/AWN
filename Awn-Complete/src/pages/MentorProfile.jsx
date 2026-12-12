@@ -5,7 +5,9 @@ import RequestForm from '../components/RequestForm';
 import { useAuth } from '../context/AuthContext';
 import { recommendMentors } from '../matching';
 import { cvLink } from '../profileLinks';
-import { isOpen, listRequests, listUsers } from '../services/db';
+import { isOpen } from '../services/requestPolicy';
+import { isMentorAvailable } from '../mentorAvailability';
+import AvailabilityBadge from '../components/AvailabilityBadge';
 
 const Section = ({ title, children }) => <section className="card profile-section"><h2>{title}</h2>{children}</section>;
 const Missing = () => <p className="muted small">Not added yet.</p>;
@@ -13,7 +15,7 @@ const Missing = () => <p className="muted small">Not added yet.</p>;
 // Full mentor profile that a student reads before sending a request
 export default function MentorProfile() {
   const { mentorId } = useParams();
-  const { profile, user } = useAuth();
+  const { profile, user, data: { listUsers, listRequests } } = useAuth();
   const [sentTo, setSentTo] = useState(null);
   const { data, error, loading } = useAsync(async () => {
     const [mentors, requests] = await Promise.all([listUsers('mentor'), listRequests('studentId', user.uid)]);
@@ -34,7 +36,7 @@ export default function MentorProfile() {
   );
 
   const recommendation = recommendMentors(profile, mentors).find((r) => r.person.id === mentor.id);
-  const remaining = Number(mentor.remaining) || 0;
+  const available = isMentorAvailable(mentor);
   const open = requests.find(isOpen);
   const url = cvLink(mentor.cvUrl);
   const certificates = mentor.certificates || [];
@@ -53,7 +55,7 @@ export default function MentorProfile() {
           {mentor.headline && <p className="profile-headline">{mentor.headline}</p>}
           <div className="profile-meta">
             {recommendation && <strong className="pill recommendation-label"><span aria-hidden="true">★</span> Recommended · Score {recommendation.s.total}</strong>}
-            <span className={remaining > 0 ? 'pill accepted' : 'pill declined'}>{remaining > 0 ? `${remaining} spot(s) left` : 'No spots available'}</span>
+            <AvailabilityBadge available={available} />
           </div>
         </div>
       </section>
@@ -68,7 +70,7 @@ export default function MentorProfile() {
         <div className="profile-facts">
           <div className="fact"><span className="muted small">Years of experience</span><strong>{years > 0 ? `${years} year${years === 1 ? '' : 's'}` : '—'}</strong></div>
           <div className="fact"><span className="muted small">Education</span><strong>{mentor.education || '—'}</strong></div>
-          <div className="fact"><span className="muted small">Availability</span><strong>{mentor.availability || '—'}</strong></div>
+          <div className="fact"><span className="muted small">Schedule</span><strong>{mentor.availability || '—'}</strong></div>
         </div>
         {mentor.experience ? <p className="pre">{mentor.experience}</p> : <Missing />}
       </Section>
@@ -96,8 +98,8 @@ export default function MentorProfile() {
           <p className="notice" role="status">Request sent to {sentTo}. You can cancel it from <Link to="/student">your dashboard</Link> until the mentor accepts.</p>
         ) : open ? (
           <p className="notice" role="status">You already have an open request{open.mentorName ? ` with ${open.mentorName}` : ''}. Cancel it from <Link to="/student">your dashboard</Link> if you want to ask a different mentor.</p>
-        ) : remaining <= 0 ? (
-          <p className="notice" role="status">This mentor has no spots available right now.</p>
+        ) : !available ? (
+          <p className="notice" role="status">This mentor is unavailable for new requests.</p>
         ) : (
           <RequestForm student={{ id: user.uid, name: profile.name }} mentor={mentor}
             reason={recommendation?.reason ?? 'Selected from the mentor directory.'} onSent={setSentTo} />
