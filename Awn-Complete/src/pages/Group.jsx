@@ -9,9 +9,9 @@ import {
     acceptedStudents, addTask, editTask, groupProgress, memberProgress, removeTask, toggleTask, MAX_GROUP_TASKS, MAX_TASK_LENGTH,
 } from '../groupPolicy';
 
-// Shared task board. The mentor and every student in the group can add, edit, assign and tick tasks.
-function TaskBoard({ group }) {
-    const { data: { changeGroupTasks } } = useAuth();
+// Shared task board. Only the mentor can add, edit, assign and remove tasks; a student can tick their own tasks.
+function TaskBoard({ group, isMentor }) {
+    const { user, data: { changeGroupTasks } } = useAuth();
     const tasks = group.tasks || []; const members = group.members || [];
     const [text, setText] = useState(''); const [assignee, setAssignee] = useState('');
     const [editing, setEditing] = useState(null); // { id, text }
@@ -51,35 +51,35 @@ function TaskBoard({ group }) {
         <section className="card">
             <h2>Tasks</h2>
             <ErrorBox error={error} />
-            <form className="task-add" onSubmit={add} noValidate>
+            {isMentor && <form className="task-add" onSubmit={add} noValidate>
                 <input value={text} maxLength={MAX_TASK_LENGTH} disabled={busy} onChange={(e) => setText(e.target.value)} placeholder="New task, for example: write the literature review" aria-label="New task" />
                 <select value={assignee} disabled={busy} onChange={(e) => setAssignee(e.target.value)} aria-label="Assign to">
                     <option value="">Unassigned</option>
                     {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
                 </select>
                 <button className="btn" disabled={busy || tasks.length >= MAX_GROUP_TASKS}>Add</button>
-            </form>
+            </form>}
             {!tasks.length && <p className="muted">Nothing here yet.</p>}
             <ul className="group-tasks">
                 {tasks.map((t) => (
                     <li key={t.id} className={t.done ? 'group-task done' : 'group-task'}>
-                        <input type="checkbox" checked={Boolean(t.done)} disabled={busy} aria-label={`Mark "${t.text}" as done`} onChange={() => run((ts) => toggleTask(ts, t.id))} />
-                        {editing?.id === t.id ? (
+                        <input type="checkbox" checked={Boolean(t.done)} disabled={busy || (!isMentor && t.assigneeId !== user.uid)} aria-label={`Mark "${t.text}" as done`} onChange={() => run((ts) => toggleTask(ts, t.id))} />
+                        {isMentor && editing?.id === t.id ? (
                             <input className="gt-edit" value={editing.text} maxLength={MAX_TASK_LENGTH} disabled={busy} autoFocus aria-label="Edit task"
                                    onChange={(e) => setEditing({ id: t.id, text: e.target.value })}
                                    onKeyDown={(e) => { if (e.key === 'Enter') saveEdit(); if (e.key === 'Escape') setEditing(null); }} />
                         ) : <span className="gt-text">{t.text}</span>}
-                        <select value={nameOf(t.assigneeId) ? t.assigneeId : ''} disabled={busy} aria-label={`Assignee of "${t.text}"`}
-                                onChange={(e) => run((ts, g) => editTask(ts, t.id, { assigneeId: e.target.value }, g.memberIds))}>
+                        {isMentor ? (<select value={nameOf(t.assigneeId) ? t.assigneeId : ''} disabled={busy} aria-label={`Assignee of "${t.text}"`}
+                                             onChange={(e) => run((ts, g) => editTask(ts, t.id, { assigneeId: e.target.value }, g.memberIds))}>
                             <option value="">Unassigned</option>
                             {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-                        </select>
-                        <span className="gt-actions">
+                        </select>) : <span className="muted small">{nameOf(t.assigneeId) || 'Unassigned'}</span>}
+                        {isMentor && <span className="gt-actions">
               {editing?.id === t.id
                   ? <><button className="ghost" disabled={busy} onClick={saveEdit}>Save</button><button className="ghost" disabled={busy} onClick={() => setEditing(null)}>Cancel</button></>
                   : <><button className="ghost" disabled={busy} onClick={() => setEditing({ id: t.id, text: t.text })}>Edit</button>
                       <button className="ghost danger" disabled={busy} onClick={() => run((ts) => removeTask(ts, t.id))}>Remove</button></>}
-            </span>
+            </span>}
                     </li>))}
             </ul>
         </section>
@@ -132,7 +132,7 @@ export default function Group() {
                 {editing && <GroupForm students={students} initial={group} submitText="Save changes" onCancel={() => setEditing(false)}
                                        onSubmit={async (input) => { await data.updateGroupInfo(group.id, input); setEditing(false); }} />}
             </section>
-            <TaskBoard group={group} />
+            <TaskBoard group={group} isMentor={isMentor} />
             <ConfirmDialog open={deleting} busy={busy} danger title={`Delete "${group.name}"?`} confirmText="Yes, delete group" cancelText="Keep group"
                            onConfirm={remove} onCancel={() => setDeleting(false)}>
                 <p>The group page and all of its tasks will be removed for every student. This can't be undone.</p>

@@ -1,10 +1,13 @@
 import { Link } from 'react-router-dom';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { listUsers, listRequests, saveProfile, saveTracking, MAX_ACTIONS } from '../services/db';
+import { listRequests, subscribeMentors, saveProfile, saveTracking, cancelRequest, MAX_ACTIONS } from '../services/db';
 import { recommendMentors, suggestFormat } from '../matching';
+import { isOpen } from '../services/requestPolicy';
 import { Loading, ErrorBox, useAsync, toTags } from '../components/Shared';
 import { Progress, Steps, Fold } from '../components/Dash';
+import ConfirmDialog from '../components/ConfirmDialog';
+import StudentGroups from '../components/StudentGroups';
 
 function ProfileForm({ profile, onSaved }) {
   const { user, refresh } = useAuth();
@@ -70,18 +73,28 @@ function Tracking({ req, reload, needs }) {
   </section>);
 }
 
+const STATUS = { pending: 'pending', accepted: 'accepted', declined: 'declined', cancelled: 'cancelled', completed: 'completed' };
+
 export default function Student() {
   const { profile, user } = useAuth();
   const [editing, setEditing] = useState(false);
-  const data = useAsync(async () => ({ mentors: await listUsers('mentor'), reqs: await listRequests('studentId', user.uid) }), [user.uid]);
+  const [mentors, setMentors] = useState(null); const [mentorsError, setMentorsError] = useState(null);
+  const [cancelling, setCancelling] = useState(false); const [busy, setBusy] = useState(false); const [error, setError] = useState(null);
+  useEffect(() => subscribeMentors(setMentors, setMentorsError), []);
+  const reqs = useAsync(() => listRequests('studentId', user.uid), [user.uid]);
   if (!profile.profileComplete || editing) return <ProfileForm profile={profile} onSaved={() => setEditing(false)} />;
-  if (data.loading && !data.data) return <Loading />;
-  if (data.error) return <ErrorBox error={data.error} />;
-  const { mentors, reqs } = data.data;
-  const sorted = [...reqs].sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
-  const open = sorted.find((r) => r.status !== 'declined'); const accepted = sorted.find((r) => r.status === 'accepted');
-  const best = recommendMentors({ ...profile, id: user.uid }, mentors)[0];
+  if (reqs.loading && !reqs.data) return <Loading />;
+  if (reqs.error) return <ErrorBox error={reqs.error} />;
+
+  const sorted = [...reqs.data].sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+  const open = sorted.find(isOpen); const accepted = sorted.find((r) => r.status === 'accepted');
+  const recs = mentors ? recommendMentors({ ...profile, id: user.uid }, mentors) : [];
   const stage = accepted ? 2 : open ? 1 : 0;
+  const cancel = async () => {
+    setBusy(true); setError(null);
+    try { await cancelRequest(open.id); setCancelling(false); reqs.reload(); } catch (e) { setError(e); setCancelling(false); } finally { setBusy(false); }
+  };
+
   return (<div className="stack">
     <div className="between"><h1>Hello, {profile.name}</h1><button className="ghost" onClick={() => setEditing(true)}>Edit profile</button></div>
 
@@ -89,18 +102,36 @@ export default function Student() {
       <Steps steps={['Choose a mentor', 'Mentor replies', 'Reach your goal']} current={stage} />
       {stage === 0 && <>
         <h2>Next step: choose your mentor</h2>
-        <p className="muted">{best ? <>Best match for you: <strong>{best.person.name}</strong>.</> : 'No match yet. Browse all mentors to find one.'}</p>
-        <div><Link className="btn" to="/student/mentors">Browse mentors</Link></div></>}
+        <ErrorBox error={mentorsError || error} />
+        {!mentors && !mentorsError && <Loading text="Finding your best match…" />}
+        {mentors && recs[0] && <p className="muted">Best match for you: <strong>{recs[0].person.name}</strong>, {recs[0].reason}.</p>}
+        {mentors && !recs[0] && <p className="muted">No match yet. Browse all mentors to find one.</p>}
+        <div className="between">
+          {recs[0] && <Link className="btn" to={`/student/mentors/${recs[0].person.id}`}>View {recs[0].person.name}</Link>}
+          <Link className={recs[0] ? 'ghost' : 'btn'} to="/student/mentors">Browse all mentors</Link>
+        </div></>}
       {stage === 1 && <>
         <h2>Waiting for {open.mentorName}</h2>
-        <p className="muted">You will see the answer here as soon as the mentor replies.</p></>}
+        <p className="muted">{open.status === 'pending' ? 'You will see the answer here as soon as the mentor replies.' : ''}</p>
+        <ErrorBox error={error} />
+        {open.status === 'pending' && <div><button className="ghost" onClick={() => setCancelling(true)}>Cancel request</button></div>}</>}
       {stage === 2 && <h2>You are matched with {accepted.mentorName}</h2>}
     </section>
 
-    {accepted && <Tracking req={accepted} reload={data.reload} needs={profile.needs} />}
+    {stage === 0 && recs.length > 1 && <Fold title="Other recommended mentors" badge={recs.length - 1}>
+      {recs.slice(1).map((r) => <p key={r.person.id} className="between"><span><strong>{r.person.name}</strong> <span className="muted small">{r.reason}</span></span><Link to={`/student/mentors/${r.person.id}`}>View profile</Link></p>)}
+    </Fold>}
+
+    {accepted && <Tracking req={accepted} reload={reqs.reload} needs={profile.needs} />}
+    <StudentGroups />
 
     {!!sorted.length && <Fold title="Request history" badge={sorted.length}>
-      {sorted.map((r) => <p key={r.id} className="between">{r.mentorName} <span className={`pill ${r.status}`}>{r.status}</span></p>)}
+      {sorted.map((r) => <p key={r.id} className="between">{r.mentorName} <span className={`pill ${STATUS[r.status] || ''}`}>{r.status}</span></p>)}
     </Fold>}
+
+    <ConfirmDialog open={cancelling} busy={busy} danger title={`Cancel your request to ${open?.mentorName}?`} confirmText="Yes, cancel request" cancelText="Keep request"
+                   onConfirm={cancel} onCancel={() => setCancelling(false)}>
+      <p>After cancelling you can send a new request to any available mentor.</p>
+    </ConfirmDialog>
   </div>);
 }
